@@ -1,0 +1,151 @@
+# Builds the downloadable Focus apps and publishes them on the Releases page.
+# Runs on every update to main (except README edits), or by hand from the Actions tab.
+# The release is named after the version in apps/desktop/package.json (e.g. v2.0.0);
+# bump that number to publish a new release instead of updating the current one.
+name: Build downloadable apps
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+concurrency:
+  group: build-apps
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Desktop (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+            target: --win
+            file: Focus-Setup.exe
+          - os: macos-latest
+            name: Mac
+            target: --mac
+            file: Focus.dmg
+          - os: ubuntu-latest
+            name: Linux
+            target: --linux
+            file: Focus.AppImage
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Copy the website into the app
+        run: |
+          mkdir -p web
+          cp -r ../../index.html ../../download.html ../../Focus.css ../../Focus.js ../../games.js ../../manifest.json ../../sw.js ../../Images ../../icons web/
+      - name: Point the app at this repo's website
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          LIVE="https://${OWNER,,}.github.io/${REPO}/"
+          sed -i.bak "s|__LIVE_URL__|${LIVE}|" main.js
+          sed -i.bak "s|__OWNER__|${OWNER}|g; s|__REPO__|${REPO}|g" package.json
+          rm -f main.js.bak package.json.bak
+          grep -n "LIVE_URL =" main.js
+      - name: Install
+        run: npm install --no-audit --no-fund
+      - name: Build
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder ${{ matrix.target }} --publish never
+      - name: Check the Mac app is signed
+        if: matrix.name == 'Mac'
+        run: codesign --verify --deep --strict --verbose=1 dist/mac-universal/Focus.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.name }}
+          path: apps/desktop/dist/${{ matrix.file }}
+          if-no-files-found: error
+
+  android:
+    name: Android (phones and tablets)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Copy the website into the app
+        run: |
+          mkdir -p www
+          cp -r ../../index.html ../../download.html ../../Focus.css ../../Focus.js ../../games.js ../../manifest.json ../../sw.js ../../Images ../../icons www/
+      - name: Install
+        run: npm install --no-audit --no-fund
+      - name: Create the Android project
+        run: |
+          npx cap add android
+          npx @capacitor/assets generate --android --iconBackgroundColor '#285d43' --splashBackgroundColor '#e5f3e7' --splashBackgroundColorDark '#14241c'
+          sed -i 's/versionName "1.0"/versionName "3.0.0"/' android/app/build.gradle
+          npx cap sync android
+      - name: Build the APK
+        working-directory: apps/android/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../Focus.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-Android
+          path: apps/android/Focus.apk
+          if-no-files-found: error
+
+  release:
+    name: Publish the downloads
+    needs: [desktop, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version
+        id: ver
+        run: echo "tag=v$(node -p "require('./apps/desktop/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - run: ls -la files
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Focus ${{ steps.ver.outputs.tag }}
+          files: files/*
+          overwrite_files: true
+          make_latest: true
+          body: |
+            ## Download Focus
+            | Device | File |
+            | --- | --- |
+            | Windows | **Focus-Setup.exe** |
+            | Mac (Intel and Apple chips) | **Focus.dmg** |
+            | Android phones and tablets | **Focus.apk** |
+            | Linux | **Focus.AppImage** |
+            | iPhone and iPad | Open the Focus website in Safari → Share → Add to Home Screen |
+
+            Step-by-step install help is on the website's download page (download.html).
