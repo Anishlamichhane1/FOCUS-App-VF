@@ -54,8 +54,7 @@ jobs:
         run: |
           OWNER="${GITHUB_REPOSITORY_OWNER}"
           REPO="${GITHUB_REPOSITORY#*/}"
-          LIVE="https://${OWNER,,}.github.io/${REPO}/"
-          sed -i.bak "s|__LIVE_URL__|${LIVE}|" main.js
+          LIVE="https://$(echo "$OWNER" | tr '[:upper:]' '[:lower:]').github.io/${REPO}/"          sed -i.bak "s|__LIVE_URL__|${LIVE}|" main.js
           sed -i.bak "s|__OWNER__|${OWNER}|g; s|__REPO__|${REPO}|g" package.json
           rm -f main.js.bak package.json.bak
           grep -n "LIVE_URL =" main.js
