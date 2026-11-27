@@ -1,7 +1,7 @@
 # Focus 3.0 🌲
 
 A study break app that helps you stay focused, take mindful breaks, and avoid burnout.
-Live at **https://anishlamichhane1.github.io/focus-app-vf/**
+Live at **https://anishlamichhane1.github.io/FOCUS-App-VF/**
 
 ## Features
 - 🎮 **Four mini games**: Snake, Memory Match, 2048 and Bubble Pop
